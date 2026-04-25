@@ -1,174 +1,285 @@
-import { useState, useEffect } from 'react'
-import axios from 'axios'
-import './App.css'
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import './App.css';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/estimates';
+const API_ESTIMATE_URL = import.meta.env.VITE_ESTIMATE_API_URL || 'http://localhost:8080/api/estimates';
+const API_INVOICE_URL = import.meta.env.VITE_INVOICE_API_URL || 'http://localhost:8080/api/invoices';
 
 function App() {
-  const [view, setView] = useState('list'); // 'list', 'create', 'update'
+  const [view, setView] = useState('manage_estimates'); // manage_estimates, create_estimate, update_estimate, manage_invoices, create_invoice, update_invoice
+  
+  // Data States
   const [estimates, setEstimates] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  
+  // Current Item States for update/create
   const [currentEstimate, setCurrentEstimate] = useState(null);
+  const [currentInvoice, setCurrentInvoice] = useState(null);
+  const [invoiceToCreateFromEstimate, setInvoiceToCreateFromEstimate] = useState(null);
 
-  // Fetch estimates on load
+  // Search
+  const [searchInvoice, setSearchInvoice] = useState('');
+
   useEffect(() => {
-    fetchEstimates();
-  }, []);
+    if (view.includes('estimate')) {
+      fetchEstimates();
+    } else if (view.includes('invoice')) {
+      fetchInvoices();
+    }
+  }, [view, searchInvoice]);
 
+  // --- API Calls ---
   const fetchEstimates = async () => {
     try {
-      const response = await axios.get(API_URL);
-      setEstimates(response.data);
-    } catch (error) {
-      console.error('Error fetching estimates:', error);
+      const resp = await axios.get(API_ESTIMATE_URL);
+      setEstimates(resp.data);
+    } catch (e) {
+      console.error('Error fetching estimates', e);
     }
   };
 
-  const handleEdit = (estimate) => {
-    setCurrentEstimate(estimate);
-    setView('update');
-  };
-
-  const handleDelete = async (id) => {
+  const fetchInvoices = async () => {
     try {
-      await axios.delete(`${API_URL}/${id}`);
-      fetchEstimates(); // refresh data
-    } catch (error) {
-      console.error('Error deleting estimate:', error);
+      const url = searchInvoice ? `${API_INVOICE_URL}?search=${searchInvoice}` : API_INVOICE_URL;
+      const resp = await axios.get(url);
+      setInvoices(resp.data);
+    } catch (e) {
+      console.error('Error fetching invoices', e);
     }
   };
 
-  const handleCreateView = () => {
-    setCurrentEstimate(null);
-    setView('create');
+  const deleteEstimate = async (id) => {
+    try {
+      await axios.delete(`${API_ESTIMATE_URL}/${id}`);
+      fetchEstimates();
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const FormComponent = ({ isUpdate, data }) => {
+  const deleteInvoice = async (id) => {
+    if (window.confirm('Are you sure you want to delete this invoice?')) {
+      try {
+        await axios.delete(`${API_INVOICE_URL}/${id}`);
+        fetchInvoices();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  };
+
+  // --- Handlers ---
+  const handleNav = (newView) => {
+    setView(newView);
+    setCurrentEstimate(null);
+    setCurrentInvoice(null);
+    setInvoiceToCreateFromEstimate(null);
+  };
+
+  const handleGenerateInvoice = (estimate) => {
+    setInvoiceToCreateFromEstimate(estimate);
+    setView('create_invoice');
+  };
+
+  // --- Components ---
+  const EstimateForm = ({ isUpdate }) => {
     const [formData, setFormData] = useState({
-      groupName: data?.groupName || "",
-      totalUnits: data?.totalUnits || "",
-      chainId: data?.chainId || "",
-      pricePerUnit: data?.pricePerUnit || "",
-      brand: data?.brand || "",
-      totalAmount: data?.totalAmount || "",
-      zone: data?.zone || "",
-      expectedDeliveryDate: data?.expectedDeliveryDate || "",
-      serviceDetails: data?.serviceDetails || "",
-      otherDeliveryDetails: data?.otherDeliveryDetails || ""
+      groupName: currentEstimate?.groupName || "",
+      totalUnits: currentEstimate?.totalUnits || "",
+      chainId: currentEstimate?.chainId || "",
+      pricePerUnit: currentEstimate?.pricePerUnit || "",
+      brand: currentEstimate?.brand || "",
+      totalAmount: currentEstimate?.totalAmount || "",
+      zone: currentEstimate?.zone || "",
+      expectedDeliveryDate: currentEstimate?.expectedDeliveryDate || "",
+      serviceDetails: currentEstimate?.serviceDetails || "",
+      otherDeliveryDetails: currentEstimate?.otherDeliveryDetails || ""
     });
 
-    const handleChange = (e) => {
-      const { name, value } = e.target;
-      setFormData(prev => ({
-        ...prev,
-        [name]: value
-      }));
-    };
+    const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
     const handleSubmit = async (e) => {
       e.preventDefault();
       try {
         if (isUpdate) {
-          await axios.put(`${API_URL}/${data.id}`, formData);
+          await axios.put(`${API_ESTIMATE_URL}/${currentEstimate.id}`, formData);
         } else {
-          await axios.post(API_URL, formData);
+          await axios.post(API_ESTIMATE_URL, formData);
         }
-        fetchEstimates();
-        setView('list');
-      } catch (error) {
-        console.error('Error saving estimate:', error);
-      }
+        handleNav('manage_estimates');
+      } catch (e) { console.error(e); }
     };
 
     return (
-      <div className="form-container">
-        <h2 className="form-title">{isUpdate ? 'Update Estimate' : 'Create Estimate'}</h2>
-        <p className="form-description">
-          {isUpdate 
-            ? 'This functionality helps the User to update the Estimate details for a given Client ID or company.' 
-            : 'This functionality helps the sales user to create the Estimate and link it with the proper chain ID for future Invoice Generation.'}
-        </p>
-
+      <div className="form-card animate-fade-in">
+        <div className="form-header">
+          <h2>{isUpdate ? 'Update Estimate' : 'Create Estimate'}</h2>
+          <p className="text-muted">Enter the required details to {isUpdate ? 'modify' : 'generate'} this estimate document.</p>
+        </div>
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
             <div className="form-group">
-              <label>Select Group:</label>
-              <select name="groupName" value={formData.groupName} onChange={handleChange}>
+              <label>Select Group</label>
+              <select className="form-input" name="groupName" value={formData.groupName} onChange={handleChange} required>
                 <option value="">Select</option>
                 <option value="Persian Darbar">Persian Darbar</option>
                 <option value="Mumbai Darbar">Mumbai Darbar</option>
-                <option value="Delhi Darbar">Delhi Darbar</option>
               </select>
             </div>
             <div className="form-group">
-              <label>Total Quantity (Units):</label>
-              <input type="number" name="totalUnits" placeholder="Enter Total Qty" value={formData.totalUnits} onChange={handleChange} />
+              <label>Total Quantity / Units</label>
+              <input className="form-input" type="number" name="totalUnits" value={formData.totalUnits} onChange={handleChange} required/>
             </div>
-
             <div className="form-group">
-              <label>Select Chain ID or Company Name:</label>
-              <select name="chainId" value={formData.chainId} onChange={handleChange}>
+              <label>Chain ID / Company</label>
+              <select className="form-input" name="chainId" value={formData.chainId} onChange={handleChange} required>
                 <option value="">Select</option>
                 <option value="2">2 (Delta Tech / Panaya)</option>
                 <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
               </select>
             </div>
             <div className="form-group">
-              <label>Cost Per Quantity:</label>
-              <input type="number" step="0.01" name="pricePerUnit" placeholder="Enter Cost Per Qty" value={formData.pricePerUnit} onChange={handleChange} />
+              <label>Cost Per Unit</label>
+              <input className="form-input" type="number" step="0.01" name="pricePerUnit" value={formData.pricePerUnit} onChange={handleChange} required/>
             </div>
-
             <div className="form-group">
-              <label>Select Brand:</label>
-              <select name="brand" value={formData.brand} onChange={handleChange}>
+              <label>Select Brand</label>
+              <select className="form-input" name="brand" value={formData.brand} onChange={handleChange} required>
                 <option value="">Select</option>
-                <option value="EdgeVerge System">EdgeVerge System</option>
                 <option value="Panaya">Panaya</option>
                 <option value="Delta Equinox">Delta Equinox</option>
-                <option value="Skava">Skava</option>
               </select>
             </div>
             <div className="form-group">
-              <label>Estimated Amount in Rs (Auto-calculated if blank):</label>
-              <input type="number" step="0.01" name="totalAmount" placeholder="Enter Amount" value={formData.totalAmount} onChange={handleChange} />
-            </div>
-
-            <div className="form-group">
-              <label>Select Zone:</label>
-              <select name="zone" value={formData.zone} onChange={handleChange}>
-                <option value="">Select</option>
-                <option value="Marol">Marol</option>
-                <option value="Kurla">Kurla</option>
-                <option value="Thane">Thane</option>
-                <option value="Vashi">Vashi</option>
-                <option value="Borivali">Borivali</option>
-                <option value="Neelinfo">Neelinfo</option>
-              </select>
+              <label>Total Estimated Amount</label>
+              <input className="form-input" type="number" step="0.01" name="totalAmount" value={formData.totalAmount} onChange={handleChange} required/>
             </div>
             <div className="form-group">
-              <label>Expected Delivery Date:</label>
-              <input type="date" name="expectedDeliveryDate" value={formData.expectedDeliveryDate} onChange={handleChange} />
-            </div>
-
-            <div className="form-group">
-              <label>Service Provided:</label>
-              <input type="text" name="serviceDetails" placeholder="Enter Service" value={formData.serviceDetails} onChange={handleChange} />
+              <label>Select Zone</label>
+              <input className="form-input" type="text" name="zone" value={formData.zone} onChange={handleChange} required/>
             </div>
             <div className="form-group">
-              <label>Other Delivery Details:</label>
-              <textarea name="otherDeliveryDetails" placeholder="Enter details..." rows="4" value={formData.otherDeliveryDetails} onChange={handleChange}></textarea>
+              <label>Delivery Date</label>
+              <input className="form-input" type="date" name="expectedDeliveryDate" value={formData.expectedDeliveryDate} onChange={handleChange} required/>
+            </div>
+            <div className="form-group" style={{gridColumn: '1 / -1'}}>
+              <label>Service Provided</label>
+              <input className="form-input" type="text" name="serviceDetails" value={formData.serviceDetails} onChange={handleChange} required/>
+            </div>
+            <div className="form-group" style={{gridColumn: '1 / -1'}}>
+              <label>Delivery Info</label>
+              <textarea className="form-input" rows="3" name="otherDeliveryDetails" value={formData.otherDeliveryDetails} onChange={handleChange}></textarea>
             </div>
           </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-neutral" onClick={() => handleNav('manage_estimates')}>Cancel</button>
+            <button type="submit" className="btn btn-primary">{isUpdate ? 'Update' : 'Generate'} Estimate</button>
+          </div>
+        </form>
+      </div>
+    );
+  };
 
-          <div style={{display: 'flex', gap: '12px'}}>
-            <button type="submit" className="btn-primary">
-              {isUpdate ? 'Update and Save Estimate' : 'Create and Save Estimate'}
-            </button>
-            <button type="button" className="btn-danger" onClick={() => setView('list')} style={{backgroundColor: '#6c757d'}}>
-              Cancel
-            </button>
+  const InvoiceForm = ({ isUpdate }) => {
+    // If not update, we are creating from an estimate
+    const dataRef = isUpdate ? currentInvoice : invoiceToCreateFromEstimate;
+    
+    const [emailId, setEmailId] = useState(isUpdate ? dataRef.emailId : "");
+
+    const handleSubmit = async (e) => {
+      e.preventDefault();
+      try {
+        if (isUpdate) {
+          await axios.put(`${API_INVOICE_URL}/${dataRef.id}/email`, { emailId });
+        } else {
+          const newInvoice = {
+            estimateId: dataRef.id,
+            chainId: dataRef.chainId,
+            companyName: dataRef.brand || dataRef.groupName, // Derive company from estimate
+            serviceDetails: dataRef.serviceDetails,
+            quantity: dataRef.totalUnits,
+            costPerQuantity: dataRef.pricePerUnit,
+            amountPayable: dataRef.totalAmount,
+            deliveryDate: dataRef.expectedDeliveryDate,
+            otherDeliveryDetails: dataRef.otherDeliveryDetails,
+            emailId: emailId
+          };
+          await axios.post(API_INVOICE_URL, newInvoice);
+        }
+        handleNav('manage_invoices');
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    if (!dataRef) return <p>No data selected.</p>;
+
+    return (
+      <div className="form-card animate-fade-in">
+        <div className="form-header">
+          <h2>{isUpdate ? 'Update Invoice' : 'Create Invoice'}</h2>
+          <p className="text-muted">
+            {isUpdate 
+              ? 'Update the email ID for sending the generated invoice document.' 
+              : 'Review the details fetched from the linked Estimate. Provide an email address to dispatch the final invoice.'}
+          </p>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <div className="form-grid">
+            {isUpdate && (
+              <div className="form-group">
+                <label>Invoice No:</label>
+                <input className="form-input" type="text" value={dataRef.invoiceNo} disabled />
+              </div>
+            )}
+            <div className="form-group">
+              <label>Estimate ID:</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.estimateId : dataRef.id} disabled />
+            </div>
+            <div className="form-group">
+              <label>Chain ID:</label>
+              <input className="form-input" type="text" value={dataRef.chainId} disabled />
+            </div>
+            <div className="form-group" style={{gridColumn: '1 / -1'}}>
+              <label>Service Provided:</label>
+              <input className="form-input" type="text" value={dataRef.serviceDetails} disabled />
+            </div>
+            <div className="form-group">
+              <label>Quantity:</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.quantity : dataRef.totalUnits} disabled />
+            </div>
+            <div className="form-group">
+              <label>Cost per Quantity:</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.costPerQuantity : dataRef.pricePerUnit} disabled />
+            </div>
+            <div className="form-group">
+              <label>Amount Payable (Rs):</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.amountPayable : dataRef.totalAmount} disabled />
+            </div>
+            <div className="form-group">
+              <label>Amount Paid (Rs):</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.amountPaid : dataRef.totalAmount} disabled />
+            </div>
+            <div className="form-group">
+              <label>Balance (Rs):</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.balance : 0} disabled />
+            </div>
+            <div className="form-group">
+              <label>Delivery Date:</label>
+              <input className="form-input" type="text" value={isUpdate ? dataRef.deliveryDate : dataRef.expectedDeliveryDate} disabled />
+            </div>
+            <div className="form-group">
+              <label>Enter Email ID: *</label>
+              <input className="form-input" style={{borderColor: 'var(--primary)'}} type="email" placeholder="example@domain.com" required value={emailId} onChange={(e) => setEmailId(e.target.value)} />
+            </div>
+            <div className="form-group" style={{gridColumn: '1 / -1'}}>
+              <label>Other Delivery Details:</label>
+              <textarea className="form-input" rows="3" value={dataRef.otherDeliveryDetails} disabled></textarea>
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-neutral" onClick={() => handleNav(isUpdate ? 'manage_invoices' : 'manage_estimates')}>Cancel</button>
+            <button type="submit" className="btn btn-success">{isUpdate ? 'Update Invoice' : 'Generate Final Invoice'}</button>
           </div>
         </form>
       </div>
@@ -176,120 +287,151 @@ function App() {
   };
 
   return (
-    <div className="app-container">
-      {/* Sidebar Navigation */}
-      <aside className="sidebar">
-        <ul className="sidebar-nav">
-          <li><a onClick={() => setView('list')}>Dashboard</a></li>
-          <li><a>Manage Groups</a></li>
-          <li><a>Manage Chain</a></li>
-          <li><a>Manage Brands</a></li>
-          <li><a>Manage SubZones</a></li>
-          <li><a className="active" onClick={() => setView('list')}>Manage Estimate</a></li>
-          <li><a>Manage Invoices</a></li>
-        </ul>
-
-        <div className="filters">
-          <h4>Filter by Brand</h4>
-          <ul>
-            <li><a>Panaya</a></li>
-            <li><a>Skava</a></li>
-            <li><a>Delta Equinox</a></li>
-          </ul>
+    <div>
+      <header className="auth-header">
+        <div className="brand-title">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg>
+          Nexus <span className="brand-section">| {view.includes('estimate') ? 'Estimate Workspace' : 'Invoice Center'}</span>
         </div>
-
-        <div className="filters">
-          <h4>Filter by Group</h4>
-          <ul>
-            <li><a>Persian Darbar</a></li>
-            <li><a>Mumbai Darbar</a></li>
-            <li><a>Chennai Darbar</a></li>
-          </ul>
+        <div className="user-badge">
+          <span>Logged in as <strong>Administrator</strong></span>
+          <button className="logout-btn">Logout</button>
         </div>
-      </aside>
+      </header>
 
-      {/* Main Content Area */}
-      <main className="main-content">
-        <header className="top-header">
-          <div className="brand">
-            Invoice <span>| Manage Estimate Section</span>
-          </div>
-          <div className="user-info">
-            Hi User | <span style={{cursor: 'pointer', color: 'var(--primary)'}}>Logout</span>
-          </div>
-        </header>
+      <div className="app-layout">
+        <aside className="sidebar">
+          <ul className="nav-menu">
+            <li className={`nav-item ${view.includes('estimate') ? 'active' : ''}`} onClick={() => handleNav('manage_estimates')}>
+              <span>Manage Estimates</span>
+            </li>
+            <li className={`nav-item ${view.includes('invoice') ? 'active' : ''}`} onClick={() => handleNav('manage_invoices')}>
+              <span>Manage Invoices</span>
+            </li>
+          </ul>
+        </aside>
 
-        <section className="content-body">
-          {view === 'list' && (
-            <>
-              <div className="dashboard-header">
-                <div className="total-card">
-                  <h3>Total Estimate</h3>
+        <main className="main-wrapper">
+          {/* Dashboard Headings */}
+          {view === 'manage_estimates' && (
+            <div className="animate-fade-in">
+              <div className="dashboard-stats">
+                <div className="stat-card">
+                  <h3>Total Estimates</h3>
                   <p>{estimates.length}</p>
                 </div>
-                
-                <div className="action-buttons">
-                  <button className="btn-success" onClick={handleCreateView}>
-                    Create Estimate
-                  </button>
+                <button className="btn btn-primary" onClick={() => handleNav('create_estimate')}>+ Create Estimate</button>
+              </div>
+
+              <div className="table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Sr.No</th>
+                      <th>Group</th>
+                      <th>Chain ID</th>
+                      <th>Brand</th>
+                      <th>Service Details</th>
+                      <th>Total Units</th>
+                      <th>Total Amount</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {estimates.map((est, i) => (
+                      <tr key={est.id}>
+                        <td>{i + 1}</td>
+                        <td>{est.groupName}</td>
+                        <td>{est.chainId}</td>
+                        <td>{est.brand}</td>
+                        <td>{est.serviceDetails}</td>
+                        <td>{est.totalUnits}</td>
+                        <td>₹ {est.totalAmount}</td>
+                        <td>
+                          <div className="action-row">
+                            <button className="btn btn-small btn-warning" onClick={() => { setCurrentEstimate(est); handleNav('update_estimate'); }}>Edit</button>
+                            <button className="btn btn-small btn-danger" onClick={() => deleteEstimate(est.id)}>Delete</button>
+                            <button className="btn btn-small btn-success" onClick={() => handleGenerateInvoice(est)}>Invoice</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {estimates.length === 0 && <tr><td colSpan="8" style={{textAlign:'center'}}>No estimates found.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {view === 'manage_invoices' && (
+            <div className="animate-fade-in">
+              <div className="dashboard-stats">
+                <div className="stat-card" style={{background: 'linear-gradient(135deg, rgba(16,185,129,0.2) 0%, rgba(99,102,241,0.2) 100%)', borderColor: 'var(--success)'}}>
+                  <h3>Total Invoices</h3>
+                  <p>{invoices.length}</p>
                 </div>
               </div>
 
-              <table>
-                <thead>
-                  <tr>
-                    <th>Sr.No</th>
-                    <th>Group</th>
-                    <th>Chain ID</th>
-                    <th>Brand</th>
-                    <th>Zone</th>
-                    <th>Service Details</th>
-                    <th>Total Units</th>
-                    <th>Price Per Unit</th>
-                    <th>Total</th>
-                    <th>Edit</th>
-                    <th>Delete</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {estimates.map((est, index) => (
-                    <tr key={est.id}>
-                      <td>{index + 1}</td>
-                      <td>{est.groupName}</td>
-                      <td>{est.chainId}</td>
-                      <td>{est.brand}</td>
-                      <td>{est.zone}</td>
-                      <td>{est.serviceDetails}</td>
-                      <td>{est.totalUnits}</td>
-                      <td>{est.pricePerUnit}</td>
-                      <td>{est.totalAmount}</td>
-                      <td>
-                        <button className="btn-warning" onClick={() => handleEdit(est)}>Edit</button>
-                      </td>
-                      <td>
-                        <button className="btn-danger" onClick={() => handleDelete(est.id)}>Delete</button>
-                      </td>
-                    </tr>
-                  ))}
-                  {estimates.length === 0 && (
+              <div className="search-container">
+                <input 
+                  type="text" 
+                  className="search-input" 
+                  placeholder="🔍 Search by Invoice No, Estimate ID, Chain ID, or Company..." 
+                  value={searchInvoice}
+                  onChange={(e) => setSearchInvoice(e.target.value)}
+                />
+              </div>
+
+              <div className="table-container">
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <td colSpan="11" style={{textAlign: 'center', padding: '24px'}}>No estimates found.</td>
+                      <th>Sr.No</th>
+                      <th>Invoice No</th>
+                      <th>Estimate ID</th>
+                      <th>Chain ID</th>
+                      <th>Company Name</th>
+                      <th>Service Details</th>
+                      <th>Total Qty</th>
+                      <th>Total Payable</th>
+                      <th>Actions</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-
-
-            </>
+                  </thead>
+                  <tbody>
+                    {invoices.map((inv, i) => (
+                      <tr key={inv.id}>
+                        <td>{i + 1}</td>
+                        <td><span style={{color: 'var(--accent)', fontWeight: 'bold'}}>{inv.invoiceNo}</span></td>
+                        <td>{inv.estimateId}</td>
+                        <td>{inv.chainId}</td>
+                        <td>{inv.companyName}</td>
+                        <td style={{maxWidth: '200px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{inv.serviceDetails}</td>
+                        <td>{inv.quantity}</td>
+                        <td>₹ {inv.amountPayable}</td>
+                        <td>
+                          <div className="action-row">
+                            <button className="btn btn-small btn-warning" onClick={() => { setCurrentInvoice(inv); handleNav('update_invoice'); }}>Edit</button>
+                            <button className="btn btn-small btn-danger" onClick={() => deleteInvoice(inv.id)}>Delete</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {invoices.length === 0 && <tr><td colSpan="9" style={{textAlign:'center'}}>No invoices found.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
 
-          {view === 'create' && <FormComponent isUpdate={false} data={null} />}
+          {view === 'create_estimate' && <EstimateForm isUpdate={false} />}
+          {view === 'update_estimate' && <EstimateForm isUpdate={true} />}
           
-          {view === 'update' && <FormComponent isUpdate={true} data={currentEstimate} />}
-        </section>
-      </main>
+          {view === 'create_invoice' && <InvoiceForm isUpdate={false} />}
+          {view === 'update_invoice' && <InvoiceForm isUpdate={true} />}
+        </main>
+      </div>
     </div>
-  )
+  );
 }
 
-export default App
+export default App;
